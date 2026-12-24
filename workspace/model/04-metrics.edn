@@ -9,6 +9,7 @@
    :time-dimension :pickup-date :additive? true
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "認列營收"
+   :better :higher
    :doc "已取貨訂單的未稅金額，扣除退款，依取貨日計算。本公司說的「營收」「業績」就是這個指標：會員取貨後才認列，所以不是下單金額，也不是依下單日。尚未取貨的訂單（含棄單）沒有認列營收。公司只記錄退款金額，沒有退貨件數，所以沒有「退貨率」。"
    :synonyms ["營收" "業績" "營業額" "收入" "銷售額" "實收" "revenue"]
    :caveats ["2025 年以前的退款資料不完整，2024 年的退款欄全為空，扣除退款後的認列營收在這些期間會偏高。"
@@ -39,6 +40,7 @@
    :time-dimension :order-date :additive? true
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "下單金額"
+   :better :higher
    :doc "未取消訂單的未稅金額，依下單日計算（流團檔期的訂單都是取消，不計入）。這是一般人所說的 GMV，但它不是營收：訂單還沒取貨之前不算營收。使用者說 GMV、下單額、成交額時用這個；說營收、業績時用認列營收。"
    :synonyms ["GMV" "gmv" "下單額" "訂單金額" "成交額" "訂單總額" "預估營收"]
    :confusable-with [{:id :recognized-revenue :difference "下單金額（GMV）依下單日、含尚未取貨的訂單；認列營收要等會員取貨才算"}]
@@ -99,6 +101,7 @@
    :time-dimension :arrival-date :additive? true :matures-after-days 7
    :format {:type :number :decimals 0}
    :label "棄單數"
+   :better :lower
    :doc "狀態為棄單的訂單數，依到點日計算。棄單是指商品到點後 7 天內沒有取貨；取消的訂單不是棄單。"
    :synonyms ["棄單訂單數" "棄單張數" "未取貨訂單數" "棄單件數"]
    :examples ["上個月二處有幾張棄單？" "各物流站的棄單數"
@@ -114,6 +117,7 @@
   {:type :derived :expr [:/ :abandoned-orders :closed-orders] :additive? false
    :format {:type :percent :decimals 1}
    :label "棄單率"
+   :better :lower
    :doc "棄單數 ÷ 到點結案訂單數，依到點日計算。分母是已結案（已取貨或棄單）的訂單，不含仍在等待取貨的訂單，也不含取消的訂單。"
    :synonyms ["棄單比例" "棄單佔比" "未取貨率" "放棄率"]
    :confusable-with [{:id :closed-orders :difference "棄單率的分母是到點結案訂單數（已取貨加棄單），不含仍在等待取貨與取消的訂單"}]
@@ -170,6 +174,7 @@
   {:type :derived :expr [:/ :recognized-revenue :pickup-members] :additive? false
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "客單價"
+   :better :higher
    :doc "本公司的客單價是認列營收 ÷ 取貨會員數，也就是每一位取貨會員貢獻的營收，不是每張訂單的平均金額。一般人說的客單價（每張訂單多少錢）在本公司叫單均，請改用單均。會員下單次數變多、每單金額變小時，客單價可能上升而單均下降。"
    :synonyms ["客單價" "每位會員營收" "會員客單價" "人均營收" "人均消費" "每人消費" "ARPU" "arpu"]
    :caveats ["本公司的客單價是每位會員，不是每張訂單；使用者問「平均每張訂單多少錢」時應改用單均，並在回答中說明。"]
@@ -187,6 +192,7 @@
   {:type :derived :expr [:/ :recognized-revenue :picked-up-orders] :additive? false
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "單均"
+   :better :higher
    :doc "認列營收 ÷ 已取貨訂單數，也就是每張已取貨訂單的平均金額。使用者說平均訂單金額、每單多少錢、一般所說的客單價時，指的是這個指標；本公司的「客單價」則是每位會員（見客單價）。"
    :synonyms ["單均" "平均訂單金額" "每單金額" "每單多少錢" "每張訂單平均" "平均每張訂單" "訂單均價" "AOV" "aov" "平均客單"]
    :caveats ["使用者說「客單價」時，本公司的定義是每位會員而不是每張訂單；問每張訂單的平均金額才是單均。"]
@@ -204,6 +210,7 @@
   {:type :derived :expr [:/ :recognized-revenue :active-pickup-points] :additive? false
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "點均"
+   :better :higher
    :doc "認列營收 ÷ 活躍取貨點數，也就是每個有取貨的取貨點平均貢獻的營收。"
    :synonyms ["點均" "每點營收" "取貨點平均營收" "平均每個取貨點" "單點產出"]
    :examples ["上個月各處的點均" "點均最高的物流站是哪個？"
@@ -239,6 +246,7 @@
    :time-dimension :pickup-date :additive? true
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "商品銷售額"
+   :better :higher
    :doc "已取貨訂單明細的數量 × 單價，依取貨日計算，未扣退款，也不含沒有明細的訂單（例如運費補收單），所以和認列營收不會完全相等。要依商品類別、溫層、進貨方式、供應商拆解金額時使用這個指標。"
    :synonyms ["商品銷售" "品項銷售額" "商品營收" "品類銷售額" "銷貨額" "商品金額"]
    :confusable-with [{:id :recognized-revenue :difference "商品銷售額是明細的數量乘單價，未扣退款、不含沒有明細的訂單；認列營收是訂單金額扣退款"}]
@@ -259,6 +267,7 @@
    :time-dimension :pickup-date :additive? true
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "毛利"
+   :better :higher
    :doc "已取貨訂單明細的毛利合計，依取貨日計算。毛利由來源系統計算：買斷商品是售價減成本；寄售商品是抽成，不是售價減成本。"
    :synonyms ["毛利額" "利潤" "毛利金額" "獲利" "賺多少"]
    :caveats ["寄售商品的毛利是抽成，所以寄售的毛利率比買斷低；進貨方式的組成改變會影響整體毛利率。"]
@@ -276,6 +285,7 @@
   {:type :derived :expr [:/ :gross-margin :product-sales] :additive? false
    :format {:type :percent :decimals 1}
    :label "毛利率"
+   :better :higher
    :doc "毛利 ÷ 商品銷售額，兩者都是已取貨訂單明細、依取貨日。寄售商品的毛利是抽成，所以寄售的毛利率明顯低於買斷；整體毛利率受兩者組成影響。"
    :synonyms ["毛利比" "毛利比率" "利潤率" "毛率" "賺幾成"]
    :caveats ["寄售商品的毛利是抽成，所以寄售的毛利率比買斷低。"]
@@ -390,6 +400,7 @@
   {:type :derived :expr [:/ :formed-campaigns :closed-campaigns] :additive? false
    :format {:type :percent :decimals 1}
    :label "成團率"
+   :better :higher
    :doc "成團數 ÷ 截單檔期數。分母只計算已截單的檔期，不含開團中的檔期；一般人把分母當成全部開團數，本公司不是。"
    :synonyms ["成團比例" "成團機率" "成團比" "開團成功率" "成功率"]
    :caveats ["成團率的分母是已截單的檔期，不是開團數；開團中的檔期尚未決定成團或流團，不列入。"]
@@ -409,6 +420,7 @@
   {:type :derived :expr [:/ :recognized-revenue :formed-campaigns] :additive? false
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "團效"
+   :better :higher
    :doc "認列營收 ÷ 成團數，也就是每個成團檔期平均貢獻的營收。分子是訂單粒度（依取貨日）、分母是檔期粒度（依開團日），兩者各依自己的時間維度計算後合併，所以同一個月的團效不是「該月開的團」的實際產出。"
    :synonyms ["團效" "每團營收" "單團營收" "每團產出" "平均每團營收" "團均"]
    :examples ["上個月一處的團效" "各處的團效排名" "上一季各處的認列營收、商品件數和團效，跟去年同期比"
@@ -457,6 +469,7 @@
   {:type :derived :expr [:/ :ontime-trips :delivery-trips] :additive? false
    :format {:type :percent :decimals 1}
    :label "準點率"
+   :better :higher
    :doc "準點趟次 ÷ 配送趟次，依配送日計算。沒有配送的日子（沒有資料列）不列入分母。"
    :synonyms ["準時率" "準點比例" "準時送達率" "準點比" "送達準點率"]
    :examples ["八月各物流站的準點率和棄單率" "三處 8 月的準點率" "各物流站今年各月的準點率"
@@ -475,6 +488,7 @@
    :time-dimension :delivery-date :additive? true
    :format {:type :currency :unit "TWD" :decimals 0}
    :label "配送成本"
+   :better :lower
    :doc "配送費用合計，依配送日計算。"
    :synonyms ["配送費用" "運費成本" "物流成本" "運送成本" "物流費"]
    :examples ["上個月各物流站的配送成本"
@@ -501,6 +515,7 @@
   {:type :derived :expr [:/ :delivery-cost :delivery-boxes] :additive? false
    :format {:type :currency :unit "TWD" :decimals 1}
    :label "每箱配送成本"
+   :better :lower
    :doc "配送成本 ÷ 配送箱數。"
    :synonyms ["每箱成本" "單箱運費" "每箱運費" "每箱物流成本" "平均每箱配送費"]
    :examples ["各物流站的每箱配送成本"

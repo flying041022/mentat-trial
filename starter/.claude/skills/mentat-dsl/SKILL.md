@@ -23,13 +23,13 @@ description: 需要查資料回答問題時使用（數字、趨勢、比較、�
 3. **`describe_concepts`**：要完整定義時 `{"ids": ["…"]}`。實體會列出公開欄位（`實體.欄位`）。
 4. **`lookup_values`**：`{"dimension": "customer/region", "q": "北部"}`，篩選寫回傳的 `value`。
 5. **`run_query`**：`{"ir": {…}, "label": "給使用者看的標題，不寫 id"}`。失敗 → 照錯誤的 `hint` 修正，最多三次；還不行就說明哪裡對不上，提出最接近的可行查詢。
-6. **`get_query`**：`run_query` 只回**摘要**；要寫進結論的列一定要讀，照摘要的 `read` 呼叫（可加 `sort`、`where`、`columns`）。`query-id` 從工具輸出複製。
+6. **`get_query`**：`run_query` 只回**摘要**；要寫進結論的列一定要讀，照摘要的 `read` 呼叫（可加 `sort`、`where`、`columns`）。`query-id` 從工具輸出複製。列表的摘要沒有 `read`：明細不讀，用摘要回答、用表格引用給使用者看（`reference/patterns.md` 的列表）。
 7. **`write_conclusion`**（最後的回答一律用它寫；只是反問時不用）：`{"conclusion": "回答全文"}`。全文的範本在 `mentat-analysis` 階段 6。**數字不自己打，寫成引用**，Mentat 代入：
    - **一格** `{q-…:欄位|維度=值}`：欄位是摘要的欄位 id；值照 `get_query` 的列寫；多個維度 `|維度=值,維度2=值2`；結果只有一列才省略 `|…`。
-   - 要寫「減少…」→ 結尾加 `|abs`。「有幾個」→ `{q-…:row-count}`。摘要的數字 → `{q-…:欄位|total}`（另有 `|min`、`|max`、`|distinct`、`|median`，不加 `|維度=值`）。單位（元、件）寫在引用外面；`%`、「個百分點」Mentat 會加。
-   - **圖** `{chart q-…}`：Mentat 依結果的形狀自動選圖；要瀑布圖才加 `kind=waterfall`（也可指定 `bar`、`line`、`dumbbell`）。
+   - 要寫「減少…」→ 結尾加 `|abs`。「有幾個」→ `{q-…:row-count}`；其中某一類有幾筆 → `{q-…:row-count|欄=值}`。摘要的數字 → `{q-…:欄位|total}`（另有 `|min`、`|max`、`|distinct`、`|median`，不加 `|維度=值`）。單位（元、件）寫在引用外面；`%`、「個百分點」Mentat 會加。
+   - **圖** `{chart q-…}`：Mentat 依結果的形狀自動選圖；要瀑布圖才加 `kind=waterfall`（也可指定 `bar`、`line`、`dumbbell`、`heatmap`、`scatter`、`pareto`、`histogram`、`combo`）。
    - **表** `{table q-…}`：整張結果；可加 `sort=欄:desc`、`columns=欄1,欄2`。
-   - 圖、表各自**獨立一行**；圖在 `rendered` 裡只剩標題。
+   - 圖、表各自**獨立一行**；圖與列表的表在 `rendered` 裡只剩標題（畫面上會顯示完整內容）。
 
    ```
    上一季 {q-1a2b3c4d:revenue/cur} 元，比前一季減少 {q-1a2b3c4d:revenue/delta|abs} 元（{q-1a2b3c4d:revenue/growth}）；北區減少 {q-5e6f7a8b:revenue/delta|customer/region=north|abs} 元。
@@ -95,7 +95,7 @@ description: 需要查資料回答問題時使用（數字、趨勢、比較、�
 ```
 
 - 欄位：維度、公開欄位（`實體.欄位`）、另一個實體的鍵（寫實體 id）；`entity` 的鍵自動是第一欄。
-- **只看摘要，看不到明細。** 「集中在哪一類、各幾筆」→ 類別欄、鍵欄的 `top`（最多的前 5 個值 `[[值, 筆數], …]`）與 `distinct`（不同的值有幾個）；「大概落在什麼範圍」→ 數字欄的 `quartiles`（`[第 25 百分位, 中位數, 第 75 百分位]`），說「中間一半落在 a 到 b」。
+- **只看摘要，看不到明細。** 「集中在哪一類、各幾筆」→ 看類別欄、鍵欄的 `top`（最多的前 5 個值 `[[值, 筆數], …]`）與 `distinct`（不同的值有幾個），筆數寫成 `{q-…:row-count|類別欄=值}`；「大概落在什麼範圍」→ 數字欄的 `quartiles`（`[第 25 百分位, 中位數, 第 75 百分位]`），說「中間一半落在 a 到 b」。
 - 明細依排序，不是樣本。
 - **合計、平均、依列表沒有的欄分組 → 改用彙總查詢**（同樣的篩選與期間）。
 
@@ -153,3 +153,16 @@ description: 需要查資料回答問題時使用（數字、趨勢、比較、�
 - **要合計 →** 件數、金額在分組結果的摘要有 `total`，引用 `{q-…:欄位|total}`；沒有 `total`（比率、平均、去重計數，或寫了 `top`、`limit`）→ 另查不分組的結果再引用。
 - **`truncated: true` →** 不要加總、不要說「只有 N 個」；加篩選或改用較粗的分組重查。
 - 用欄位的 `label` 稱呼，不把 id 給使用者看。
+
+## 遇到這些情況，讀 `reference/`
+
+| 情況 | 讀 |
+|---|---|
+| 題目的形態上面沒有（交叉拆解、占比、排除後重查、多期趨勢） | `reference/patterns.md`「常用查詢形態」 |
+| 自訂指標、依指標分組、使用者給了自己的定義 | `reference/patterns.md`「自訂指標與分組」「使用者提供的定義」 |
+| `has`、維度互相比較等篩選 | `reference/patterns.md`「篩選的進階寫法」 |
+| 列表要排序、加欄位、縮小範圍 | `reference/patterns.md`「列表的進階寫法」 |
+| 工作表、計畫的細節 | `reference/patterns.md`「工作記憶與計畫」、`reference/memory.md` |
+| 概念對不準、找不到時怎麼判斷；做不到的事 | `reference/patterns.md`「對應概念的判斷」「做不到的事」 |
+| 查 IR 的某個欄位、運算子、輸出欄位的後綴 | `reference/ir.md` |
+| 錯誤看不懂 | `reference/errors.md` |

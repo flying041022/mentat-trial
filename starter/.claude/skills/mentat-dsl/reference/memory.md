@@ -48,9 +48,9 @@
 
 ### `dimension`：自訂維度（分組維度或計算維度）。
 
-`kind` 填 `"dimension"`。`definition`：維度的定義：分組維度 {base, groups, else}（base 也可以是指標：加 per、time，依每個成員的指標值分組），或計算維度 {type, entity, expr}。
+`kind` 填 `"dimension"`。`definition`：維度的定義：分組維度 {base, groups, else}（base 也可以是指標：加 per、time，依每個成員的指標值分組；指標值維度 {base 指標, per, time} 不寫 groups），或計算維度 {type, entity, expr}。
 
-- 形狀 `grouping`：分組維度：以某個維度為基底，把值歸成群組（依群組順序，先符合的先算）；其餘歸入 else。base 也可以是指標：加 per（實體），依每個成員在 time 期間的指標值分組（群組只用 between）。
+- 形狀 `grouping`：分組維度：以某個維度為基底，把值歸成群組（依群組順序，先符合的先算）；其餘歸入 else。base 也可以是指標：加 per（實體），依每個成員在 time 期間的指標值分組（群組只用 between）；base 是指標時可以不寫 groups，成為指標值維度（數字型，值是每個成員的指標值，用在列表的欄、篩選、彙總指標的 of；不能直接放進 dimensions）。
   - `base`（必填，id（字串））：基底維度 id（正式維度）、實體 id（以實體的鍵當基底，群組用 in-table 的鍵欄：「這群 vs 其他」），或指標 id（簡單指標，含自訂變體與彙總指標；要寫 per）。
   - `per`（選填，id（字串））：base 是指標時必填：實體 id（路徑要唯一），或模型的角色維度 id（例如 leader/code：實體有多種角色時用，沿該維度的路徑），一個成員是這個實體的一列（例如 members：每位會員），值是只看屬於該成員的事實列、在 time 期間算出的指標值。維度掛在這個實體上，經多對一路徑到得了它的實體都能用。
   - `time`（選填，物件）：base 是指標時的計算期間（預設不套用查詢的 time，比較模式下不移動：兩期用同一份分級）。不寫就是不限期間；range 不接受 all。
@@ -61,7 +61,7 @@
       - 形狀 `ref`：具名期間 id（define 或已存的 period 物件），展開成它的絕對範圍。
       - 形狀 `relative`：相對範圍。today=今天；yesterday=昨天；last-7-days=過去 7 天（不含今天）；last-30-days=過去 30 天（不含今天）；last-90-days=過去 90 天（不含今天）；this-week=本週至今；this-month=本月至今；this-quarter=本季至今；this-year=本年至今；last-week=上一個完整的週；last-month=上一個完整的月；last-quarter=上一個完整的季；last-year=上一個完整的年；last-12-months=過去 12 個完整月；all=不限（不可搭配 compare）。
     - `dimension`（選填，id（字串））：時間維度 id；省略時用指標的預設時間維度。
-  - `groups`（必填，陣列（至少 1 個），元素：依形狀分支（見下））：群組清單，依序比對。
+  - `groups`（選填，陣列（至少 1 個），元素：依形狀分支（見下））：群組清單，依序比對。base 是維度時必填；base 是指標時不寫就是指標值維度：數字型的維度，值是每個 per 成員在 time 期間的指標值（沒有事實列的成員：可加總的指標為 0，其他為空值），格式沿用指標；要分組才寫 groups。
     - 形狀 `in`
       - `label`（必填，字串）
       - `in`（必填，陣列（至少 1 個），元素：字串、數字或布林）
@@ -71,7 +71,7 @@
     - 形狀 `in-table`
       - `label`（必填，字串）
       - `in-table`（必填，固定長度 2 的陣列）：[$表, 欄]：工作表 id 與要用的欄位（建表時的維度 id）。
-  - `else`（選填，字串）：沒有符合任何群組的歸類名稱。
+  - `else`（選填，字串）：沒有符合任何群組的歸類名稱（要有 groups 才能寫）。
 - 形狀 `computed`：計算維度：用實體公開的欄位算出一個屬性（欄位公式只有這一個入口）。欄位寫 "實體.欄位"（只能是實體 :fields 公開的，describe_concepts 查得到），維度寫 id，其他字串是字面值。
   - `type`（必填，其中之一：`category`、`boolean`、`number`、`date`）：值的型別：category 文字（可分組）、boolean（可分組、篩選）、number（可篩選、被引用、當分組維度的基底，不能直接分組）、date。
   - `entity`（必填，id（字串））：運算式的基底實體 id（一列代表什麼）。欄位可以是這個實體，或經唯一多對一路徑可到達的實體的公開欄位。

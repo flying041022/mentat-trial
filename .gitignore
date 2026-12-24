@@ -1,0 +1,10 @@
+.DS_Store
+
+# 映像檔放在 GitHub Release
+*.tar.gz
+
+# Mentat 執行時產生的紀錄與工作記憶
+mentat-data/
+memory/
+
+.claude/settings.local.json

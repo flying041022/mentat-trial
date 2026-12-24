@@ -4,7 +4,7 @@
 
 驗證與執行失敗時，每個問題是 `{type, path, value, message, hint, candidates}`：`path` 指出 IR 中的位置，`hint` 說明怎麼修，`candidates` 是相近的候選。依 `hint` 與 `candidates` 修正；警告不會讓查詢失敗，但要在回答中交代。
 
-共 66 種。
+共 68 種。
 
 | type | 嚴重度 | 什麼情況 | 提示（hint）的內容 |
 |---|---|---|---|
@@ -12,6 +12,7 @@
 | `ambiguous-path` | 錯誤 | 維度沒有 :via，從指標的粒度有兩條以上路徑，無法決定採用哪一條。 | 可用的角色維度。 |
 | `column-not-reachable` | 錯誤 | 指標的運算式或條件引用的欄位，從指標的實體找不到唯一的路徑（模型問題）。 | 請資料團隊檢查模型。 |
 | `compare-requires-range` | 錯誤 | range 為 all 時搭配 compare。 | 無。 |
+| `concept-unavailable` | 錯誤 | IR 用到模型宣告為資料無法支持的概念（模型的 :unavailable，SPEC 3.9）：用在指標、維度、篩選或排序，取代原本的 unknown-metric、unknown-dimension、unknown-sort-key。 | 無（原因寫在訊息中）。 |
 | `dimension-domain-mismatch` | 錯誤 | 維度比較（same、differs）的兩個維度值域（實體與欄位）不同，或其中一個是分組維度（時間維度則回報 :time-in-filters）。 | 兩邊的值域，以及與第一個維度值域相同的維度。 |
 | `dimension-not-reachable` | 錯誤 | 維度從指標的粒度到不了（路徑表沒有路徑）；列表查詢的欄位或篩選從列表的實體到不了時也是。`has` 也會發這個錯誤：父實體從指標的粒度到不了（或有多條路徑），或內層條件的維度從子實體到不了。查詢篩選的維度到不了、但有實體 C 經唯一路徑到得了指標的粒度且維度從 C 到得了時，hint 附上 `has` 的改寫。 | 可搭配這個維度的指標，或這個指標可用的維度；篩選的維度到不了時另附 has 的改寫；has 的父實體到不了時列出可用的父實體。 |
 | `duplicate-object` | 錯誤 | save_object 的 id 已經有物件，而且沒有指定 replace。 | 無。 |
@@ -21,12 +22,13 @@
 | `invalid-patch` | 錯誤 | patch 的路徑或運算不合法。 | 不合法之處。 |
 | `invalid-time-range` | 錯誤 | 絕對範圍 from >= to，或日期格式錯誤。 | 格式與左閉右開的說明。 |
 | `limit-exceeded` | 錯誤 | limit 超過工作區設定的上限。 | 上限。 |
+| `list-rows-hidden` | 錯誤 | get_query 對列表查詢的結果或列表存成的工作表帶了讀列參數（offset、limit、sort、where、columns、full-precision）。 | 列表的明細不給 agent，以及替代做法。 |
 | `metric-filter-not-selected` | 錯誤 | 指標篩選用到的指標不在 metrics 中。 | 把指標加進 metrics。 |
 | `mixed-filter-group` | 錯誤 | or／not 群組內混用維度篩選與指標篩選。 | 拆成兩個篩選。 |
 | `no-chart` | 錯誤 | write_conclusion 的圖表引用：結果沒有適用的圖（例如只有 1 列），或指定的 kind、metric 不適用。 | 可用的 kind（candidates）；沒有時建議改用表格。 |
-| `no-summary-value` | 錯誤 | write_conclusion 的摘要數字引用（total、min、max、distinct、p25、median、p75）：這個欄位的摘要沒有這個數字（例如比率沒有合計、寫了 top 或 limit 的結果沒有合計）。 | 為什麼沒有，以及替代做法。 |
-| `not-implemented` | 錯誤 | IR 用到尚未實作的功能：`has` 的內層再放 `has`、`has` 的父實體是多欄主鍵、列表的實體或鍵欄是多欄主鍵；由指標衍生的分組（base 是指標）的 base 是衍生指標、per 是多欄主鍵、指標的條件含 has 或再用衍生分組。 | 替代作法。 |
-| `number-not-groupable` | 錯誤 | 數字的計算屬性（:type :number）直接放進 dimensions（連續值分組沒有意義）。 | 用分組維度切成區間後再分組。 |
+| `no-summary-value` | 錯誤 | write_conclusion 的摘要數字引用（total、min、max、distinct、p25、median、p75）：這個欄位的摘要沒有這個數字（例如比率沒有合計、寫了 top 或 limit 的結果沒有合計）；或 row-count 加選列的引用，查詢結果被截斷、寫了 limit（筆數會少算）。 | 為什麼沒有，以及替代做法。 |
+| `not-implemented` | 錯誤 | IR 用到尚未實作的功能：`has` 的內層再放 `has`、`has` 的父實體是多欄主鍵、列表的實體或鍵欄是多欄主鍵；由指標衍生的分組或指標值維度（base 是指標）的 base 是衍生指標、per 是多欄主鍵、指標的條件含 has 或再用衍生分組。 | 替代作法。 |
+| `number-not-groupable` | 錯誤 | 數字的計算屬性（:type :number）、公開欄位或指標值維度（分組維度的 base 是指標、沒寫 groups）直接放進 dimensions（連續值分組沒有意義）。 | 用分組維度切成區間後再分組；指標值維度另提示加 groups、篩選或當列表的欄。 |
 | `object-cycle` | 錯誤 | 自訂物件之間循環引用。 | 無。 |
 | `object-depth-exceeded` | 錯誤 | 自訂物件之間的引用深度超過 3 層。 | 無。 |
 | `object-in-use` | 錯誤 | delete_object 要刪除的物件仍被其他物件引用。 | 引用者的 id。 |
@@ -73,4 +75,4 @@
 | `prefer-time-compare` | 警告 | 明確指定的比較期間剛好等於 previous-period 或 same-period-last-year 會算出的期間。 | 應使用的 compare 模式。 |
 | `set-null-excluded` | 警告 | 工作表的欄位含空值（NULL），或手動值含 null；空值不進集合。 | 無。 |
 | `unequal-period-length` | 警告 | 明確指定的比較期間與本期長度不同，而且不是月數相同的完整月份（完整月份、季、年的天數不同視為可比較）。 | 無。 |
-| `unknown-value` | 警告 | 篩選的值不在維度的已知值中（維度有 :values 時檢查；維度有 :index-values? 時 :values 只是部分清單，改以值索引檢查，值索引不存在或維度沒有建索引時不檢查）。 | 相近的已知值。 |
+| `unknown-value` | 警告 | 篩選的值不在維度的已知值中（維度有 :values 時檢查；維度有 :index-values? 時 :values 只是部分清單，改以值索引檢查，值索引不存在或維度沒有建索引時不檢查）。 | 相近的已知值；沒有相近的值而已知值不超過 20 個時列出全部。 |

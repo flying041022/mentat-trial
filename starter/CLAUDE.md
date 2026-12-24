@@ -4,30 +4,27 @@ Mentat 是查資料的工具：你透過 MCP server `mentat` 的工具查詢，M
 
 ## 階段一：建立領域模型
 
-使用者把資料放進 `data/`、業務文件放進 `knowledge/` 之後，請你建立模型：
+使用者把資料放進 `data/`、業務文件放進 `knowledge/` 之後，請你**照 skill `mentat-modeling` 建立模型**（流程、範本、檢查清單都在裡面）。模型寫完你就離開，之後分析的可能是較小的模型，它只看得到模型裡的名稱、同義詞與說明，所以要照 skill 先蒐集會被問的問題、建完後用工具實際查過再交接。需求清單與驗證結果寫在 `modeling-notes.md`。
 
-1. 讀 `modeling/model-authoring.md`（寫法與檢查清單）；需要完整定義時查 `modeling/spec-domain-model.md`。`modeling/example/` 是最小的完整範例。
-2. 看資料：CSV 直接讀前幾十列；DuckDB 檔用 Python 的 `duckdb` 套件或 duckdb CLI 查表結構與抽樣。看每個欄位的意思、值的分布、空值與日期範圍。
-3. 讀 `knowledge/` 的文件。定義不清楚、文件與資料對不上時，**問使用者**，不要猜。
-4. 設定 `mentat.edn` 的 `:warehouse`（CSV 或 DuckDB 檔，檔案內有說明），撰寫 `model/` 的 02–05 檔案。模型至少要有一個實體。
-5. 檢查：先停止 Mentat，再執行 check，修到 0 個錯誤，警告逐一看過：
+這個工作區的環境：
 
-   ```bash
-   docker stop mentat
-   docker run --rm -v "$PWD":/workspace --user "$(id -u):$(id -g)" mentat:trial check
-   ```
+- **資料：** `mentat.edn` 的 `:warehouse` 指向 `data/` 的 CSV 或 DuckDB 檔（檔案內有說明）。看資料時 CSV 直接讀；DuckDB 檔用 Python 的 `duckdb` 套件或 duckdb CLI。
+- **check：** 先停止 Mentat 再執行，修到 0 個錯誤，警告逐一處理：
 
-6. 啟動 Mentat（在背景執行）：
+  ```bash
+  docker stop mentat
+  docker run --rm -v "$PWD":/workspace --user "$(id -u):$(id -g)" mentat:trial check
+  ```
 
-   ```bash
-   docker run -d --rm --name mentat -p 127.0.0.1:7791:7791 -v "$PWD":/workspace --user "$(id -u):$(id -g)" mentat:trial
-   docker logs mentat
-   ```
+- **啟動 Mentat**（背景執行）：
 
-   看到「網頁服務」那一行就是好了；模型有錯時會啟動失敗，錯誤在 `docker logs mentat`（容器加了 `--rm`，失敗後要立刻看，或先拿掉 `--rm`）。
-7. 請使用者在 Claude Code 執行 `/mcp` 重新連線 `mentat`（Mentat 每次重新啟動，連線都要重連）。用 `model_overview`、`search_concepts` 確認模型載入了，再挑一兩個問題試查，數字和自己用 SQL 算的對照。
+  ```bash
+  docker run -d --rm --name mentat -p 127.0.0.1:7791:7791 -v "$PWD":/workspace --user "$(id -u):$(id -g)" mentat:trial
+  docker logs mentat
+  ```
 
-把做不到或沒把握的地方（知識無法表達、定義不清楚）寫在模型檔頭的註解，並告訴使用者。
+  看到「網頁服務」那一行就是好了；模型有錯時會啟動失敗，錯誤在 `docker logs mentat`（容器加了 `--rm`，失敗後要立刻看，或先拿掉 `--rm`）。錯誤訊息若提到 `bb check`，在這裡就是上面的 docker 指令。
+- **重新連線：** Mentat 每次重新啟動，都要請使用者在 Claude Code 執行 `/mcp` 重新連線 `mentat`，之後才能用工具查詢。
 
 ## 階段二：分析
 
