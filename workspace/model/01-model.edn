@@ -1,0 +1,8 @@
+;; 示範團購（虛構）領域模型：基本設定。格式見 docs/SPEC.md 第 3 節。
+;; 多個檔案依檔名排序讀入、合併頂層 key：
+;;   01 基本設定  02 實體  03 關係  04 指標  05 維度  06 權限政策
+{:model/id      :groupbuy
+ :model/label   "示範團購（虛構）"
+ :model/version "0.1.0"
+ :time          {:timezone "Asia/Taipei" :week-start :monday}
+ :defaults      {:time-range :last-30-days}}

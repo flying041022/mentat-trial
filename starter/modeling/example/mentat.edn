@@ -1,0 +1,3 @@
+;; 範例：一張 CSV（data/sales.csv），啟動時載入記憶體資料庫；data/schema.edn 指定金額為 DECIMAL
+{:model     "model/"
+ :warehouse {:dbtype "duckdb" :dbname ":memory:" :load-csv "data/"}}

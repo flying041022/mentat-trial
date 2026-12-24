@@ -1,0 +1,68 @@
+;; 實體：一張表一個實體，id 為 kebab-case（:order-lines → order_lines）。
+{:entities
+ {:zones
+  {:table "zones" :pk :id :grain "一個處（營運處）"
+   :label "處"
+   :doc "公司的業務組織單位，分為一處到四處。處是組織，不是地理分區：團主屬於哪個處，依招募他的上線團主所屬的處決定，與團主住在哪個縣市無關。"}
+
+  :hubs
+  {:table "hubs" :pk :id :grain "一個物流站"
+   :label "物流站"
+   :doc "把商品配送到取貨點的物流站，隸屬某個處。四處目前沒有物流站，四處縣市的取貨點由二處的物流站配送。"}
+
+  :pickup-points
+  {:table "pickup_points" :pk :id :grain "一個取貨點"
+   :label "取貨點"
+   :doc "會員取貨的地點，由一個物流站配送。類型有超商合作、團主自宅、社區管委會。"}
+
+  :leaders
+  {:table "leaders" :pk :id :grain "一位團主"
+   :label "團主"
+   :doc "開團的人，只以代號（T-001 這類）識別。每位團主可以有一位上線團主（自我參照，最多三層）；所屬處依招募體系決定。"}
+
+  :members
+  {:table "members" :pk :id :grain "一位會員"
+   :label "會員"
+   :doc "下單的消費者，只有編號。註冊時綁定一位團主（可為空），但可以在任何團主的檔期下單（跨團下單）。"
+   :time-dimension :join-date}
+
+  :suppliers
+  {:table "suppliers" :pk :id :grain "一個供應商"
+   :label "供應商"
+   :doc "商品的供應商，分農會、品牌商、小農。"}
+
+  :products
+  {:table "products" :pk :id :grain "一項商品"
+   :label "商品"
+   :doc "商品主檔。溫層分常溫、冷藏、冷凍（部分商品沒有溫層資料）；進貨方式分買斷與寄售。"}
+
+  :campaigns
+  {:table "campaigns" :pk :id :grain "一個檔期（一團）"
+   :label "檔期"
+   :doc "團主建立的一次開團。截單時達最低量就是成團，未達就是流團，流團檔期的訂單全部取消。規模與燈號由來源系統在截單後計算，開團中的檔期為空。"
+   :time-dimension :campaign-date}
+
+  :orders
+  {:table "orders" :pk :id :grain "一張訂單"
+   :label "訂單"
+   :doc "會員在某個檔期的一張訂單。金額為未稅。有三個時間：下單日、到點日（商品送達取貨點）、取貨日；會員取貨後公司才認列營收。到點後 7 天沒取貨是棄單。"
+   :time-dimension :order-date
+   ;; 公開給 agent 的欄位（SPEC 3.3 :fields）：status、created_at 與各種 id 沒有公開
+   :fields {:amount {:label "訂單金額" :type :number :doc "訂單金額（未稅）"}
+            :refund {:label "退款金額" :type :number :doc "退款金額；沒有退款時為空"}
+            :arrived_at {:label "到點日" :type :date :doc "商品送達取貨點的時間"}
+            :picked_up_at {:label "取貨日" :type :date :doc "會員取貨的時間；未取貨為空"}}}
+
+  :order-lines
+  {:table "order_lines" :pk :id :grain "一個訂單明細"
+   :label "訂單明細"
+   :doc "訂單中的一個商品項目。毛利由來源系統計算：買斷是售價減成本，寄售是抽成。部分訂單（例如運費補收單）沒有明細。"
+   :time-dimension :pickup-date
+   :fields {:qty {:label "數量" :type :number :doc "明細的數量"}
+            :unit_price {:label "單價" :type :number :doc "明細的售價"}}}
+
+  :deliveries
+  {:table "deliveries" :pk :id :grain "一個物流站一天的一趟配送"
+   :label "配送"
+   :doc "物流站每天的配送紀錄。沒有配送的日子（例如休站）沒有資料列。"
+   :time-dimension :delivery-date}}}

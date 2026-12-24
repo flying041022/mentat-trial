@@ -1,0 +1,6 @@
+;; Mentat 試用工作區：虛構的社區團購資料。「今天」固定為 2026-11-23（資料產生到這一天）。
+{:model        "model/"
+ :warehouse    {:dbtype "duckdb" :dbname "data/groupbuy.duckdb"}
+ :limits       {:default-limit 100 :max-limit 1000 :timeout-ms 30000}
+ :clock        {:fixed-now "2026-11-23T10:00:00"}
+ :data-version {:sql "SELECT max(created_at)::DATE FROM orders"}}

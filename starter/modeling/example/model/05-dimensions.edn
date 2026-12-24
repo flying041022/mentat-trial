@@ -1,0 +1,7 @@
+{:dimensions
+ {:order-date {:type :time :entity :sales :column :order_date :grains [:day :week :month :quarter :year]
+               :label "銷售日" :synonyms ["日期"] :doc "銷售發生的日期。"}
+  :sales/store {:entity :sales :column :store :index-values? true
+                :label "門市" :synonyms ["店" "分店"] :doc "銷售的門市。"}
+  :sales/category {:entity :sales :column :category :index-values? true
+                   :label "品類" :synonyms ["類別"] :doc "商品品類。"}}}

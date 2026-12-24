@@ -1,0 +1,4 @@
+{:entities
+ {:sales {:table "sales" :pk :id :grain "一筆銷售" :label "銷售"
+          :doc "門市的每一筆銷售。" :time-dimension :order-date
+          :fields {:amount {:label "金額" :type :number :doc "銷售金額（元）。"}}}}}

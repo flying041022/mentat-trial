@@ -1,0 +1,276 @@
+;; 維度（docs/scenarios/groupbuy.md 7.2）。
+;; 同一個實體的多種角色（處、團主、縣市）用 :via 指定路徑；沒有 :via 的維度依路徑表唯一路徑到達。
+{:dimensions
+ {;; ───────── 時間維度 ─────────
+  :order-date
+  {:type :time :entity :orders :column :created_at :grains [:day :week :month :quarter :year]
+   :label "下單日" :synonyms ["下單時間" "訂購日" "訂單日期" "下單日期"]
+   :doc "會員下單的日期。下單金額預設依下單日計算；認列營收不是依下單日，而是依取貨日。"}
+
+  :arrival-date
+  {:type :time :entity :orders :column :arrived_at :grains [:day :week :month :quarter :year]
+   :label "到點日" :synonyms ["到點時間" "送達日" "到貨日" "到點日期"]
+   :doc "商品送達取貨點的日期。到點結案訂單數、棄單數、棄單率依到點日計算；未到點的訂單沒有到點日。"}
+
+  :pickup-date
+  {:type :time :entity :orders :column :picked_up_at :grains [:day :week :month :quarter :year]
+   :label "取貨日" :synonyms ["取貨時間" "取貨日期" "認列日" "認列日期"]
+   :doc "會員取貨的日期，也是認列營收的日期。尚未取貨的訂單沒有取貨日。"}
+
+  :campaign-date
+  {:type :time :entity :campaigns :column :opened_at :grains [:day :week :month :quarter :year]
+   :label "開團日" :synonyms ["開團時間" "開團日期" "檔期開始日" "建團日"]
+   :doc "團主建立檔期的日期。開團數、成團數、成團率依開團日計算。"}
+
+  :delivery-date
+  {:type :time :entity :deliveries :column :delivery_date :grains [:day :week :month :quarter :year]
+   :label "配送日" :synonyms ["配送日期" "出車日" "送貨日" "配送時間"]
+   :doc "物流站配送的日期。配送趟次、準點率、配送成本依配送日計算。"}
+
+  :join-date
+  {:type :time :entity :members :column :joined_at :grains [:day :week :month :quarter :year]
+   :label "加入日" :synonyms ["會員加入日" "註冊日" "加入日期" "入會日"]
+   :doc "會員加入的日期。新會員數依加入日計算。"}
+
+  ;; ───────── 處（組織單位）三種角色 ─────────
+  :leader-zone/name
+  {:examples [{:q "各處上個月的營收"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-month}}}
+    {:q "各處今年開了多少團"
+     :ir {:metrics [:opened-campaigns]
+          :dimensions [:leader-zone/name]
+          :time {:range :this-year}}}]
+   :entity :zones :column :name
+   :via [:orders->campaigns :campaigns->leaders :leaders->zones]
+   :label "團主所屬處" :synonyms ["處" "各處" "營運處" "所屬處" "各區" "區域" "地區" "分區"]
+   :preferred? true :index-values? true
+   :values {"一處" {:label "一處" :synonyms ["Z1" "第一處" "1處"]}
+            "二處" {:label "二處" :synonyms ["Z2" "第二處" "2處"]}
+            "三處" {:label "三處" :synonyms ["Z3" "第三處" "3處"]}
+            "四處" {:label "四處" :synonyms ["Z4" "第四處" "4處"]}}
+   :doc "開團團主所屬的處（營運處）。使用者說「處」「各處」「各區」而沒有說明時，預設採用這個維度。處是業務組織，不是地理分區：團主屬於哪個處依招募體系（上線團主所屬的處）決定，與團主或取貨點在哪個縣市無關；所以台中的團主也可能屬於一處。依取貨點看的處是另一個維度（取貨處）。"
+   :caveats ["團主所屬處依招募體系決定，與團主或取貨點所在縣市無關。"
+             "團主所屬處與取貨處可能不同：團主開的檔期可能由其他處的取貨點取貨（跨處開團）。"]}
+
+  :pickup-zone/name
+  {:examples [{:q "依取貨處看上一季的業績"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:pickup-zone/name]
+          :time {:range :last-quarter}}}
+    {:q "同時看團主所屬處與取貨處的認列營收"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:leader-zone/name :pickup-zone/name]
+          :time {:range :last-month}}}]
+   :entity :zones :column :name
+   :via [:orders->pickup-points :pickup-points->hubs :hubs->zones]
+   :label "取貨處" :synonyms ["取貨點所屬處" "取貨處別" "到貨處" "取貨的處" "依取貨點看的處"]
+   :index-values? true
+   :values {"一處" {:label "一處" :synonyms ["Z1" "第一處" "1處"]}
+            "二處" {:label "二處" :synonyms ["Z2" "第二處" "2處"]}
+            "三處" {:label "三處" :synonyms ["Z3" "第三處" "3處"]}}
+   :doc "訂單的取貨點，經由配送它的物流站所屬的處。四處沒有物流站，四處縣市的取貨點由二處的物流站配送，所以依取貨處統計時不會出現四處，那些訂單算在二處。與團主所屬處是不同的角色：同一張訂單的兩個處可能不同。"
+   :caveats ["四處沒有物流站，四處縣市的取貨點由二處的物流站配送；依取貨處統計時不會出現四處。"
+             "主檔變動不保留歷史：取貨點改隸其他物流站時，歷史資料依目前的隸屬計算。"]}
+
+  :hub-zone/name
+  {:examples [{:q "各物流站所屬處上個月的配送趟次"
+     :ir {:metrics [:delivery-trips]
+          :dimensions [:hub-zone/name]
+          :time {:range :last-month}}}]
+   :entity :zones :column :name
+   :via [:deliveries->hubs :hubs->zones]
+   :label "物流站所屬處" :synonyms ["物流處" "物流站的處" "配送處"]
+   :index-values? true
+   :values {"一處" {:label "一處" :synonyms ["Z1" "第一處" "1處"]}
+            "二處" {:label "二處" :synonyms ["Z2" "第二處" "2處"]}
+            "三處" {:label "三處" :synonyms ["Z3" "第三處" "3處"]}}
+   :doc "物流站所屬的處。配送指標依配送的物流站；訂單類指標依取貨點的物流站，結果與取貨處相同。四處沒有物流站，所以不會出現四處。"
+   :caveats ["四處沒有物流站，依物流站所屬處統計時不會出現四處。"]}
+
+  ;; ───────── 團主的三種角色 ─────────
+  :leader/code
+  {:examples [{:q "各團主上個月的業績前十名"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:leader/code]
+          :time {:range :last-month}
+          :top {:n 10 :by :recognized-revenue}}}
+    {:q "各團主上一季的開團數與成團率"
+     :ir {:metrics [:opened-campaigns :formation-rate]
+          :dimensions [:leader/code]
+          :time {:range :last-quarter}
+          :limit 20}}]
+   :entity :leaders :column :code
+   :via [:orders->campaigns :campaigns->leaders]
+   :label "開團團主" :synonyms ["團主" "各團主" "團主代號" "開團者" "開團的團主"]
+   :preferred? true :index-values? true
+   :doc "開團的團主，值為代號（例如 T-005），沒有姓名。使用者說「團主」而沒有說明時，預設採用這個維度（開團團主）。「團主的業績」是指這位團主開的檔期的認列營收，不是綁定他的會員買了多少。"}
+
+  :bound-leader/code
+  {:examples [{:q "各綁定團主的會員上個月的已取貨訂單數"
+     :ir {:metrics [:picked-up-orders]
+          :dimensions [:bound-leader/code]
+          :time {:range :last-month}
+          :order-by [[:picked-up-orders :desc]]
+          :limit 10}}]
+   :entity :leaders :column :code
+   :via [:orders->members :members->leaders]
+   :label "綁定團主" :synonyms ["會員綁定的團主" "會員的團主" "綁定的團主" "歸屬團主"]
+   :index-values? true
+   :doc "下單會員註冊時綁定的團主；會員沒有綁定團主時為空。與開團團主不同時，就是跨團下單（會員在非綁定團主的檔期下單）。"}
+
+  :upline-leader/code
+  {:examples [{:q "各上線團主底下上個月的認列營收"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:upline-leader/code]
+          :time {:range :last-month}
+          :order-by [[:recognized-revenue :desc]]
+          :limit 10}}
+    {:q "T-005 的下線團主上個月各自的認列營收"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:leader/code]
+          :filters [[:= :upline-leader/code "T-005"]]
+          :time {:range :last-month}}}]
+   :entity :leaders :column :code
+   :via [:orders->campaigns :campaigns->leaders :leaders->upline]
+   :label "上線團主" :synonyms ["上線" "推薦團主" "招募團主" "團主的上線" "上線代號" "誰的下線" "下線"]
+   :index-values? true
+   :doc "開團團主的上線團主（招募他的團主）。「T-005 的下線」就是上線團主為 T-005 的團主；最上層的團主沒有上線，歸入空值群組。團主之間最多三層。"}
+
+  :leader/star
+  {:entity :leaders :column :star
+   :via [:orders->campaigns :campaigns->leaders]
+   :label "團主星級" :synonyms ["星級" "團主等級" "星等" "團主級別"]
+   :index-values? true
+   :doc "開團團主的等級，1 到 5 星。"}
+
+  :leader/county
+  {:entity :leaders :column :county
+   :via [:orders->campaigns :campaigns->leaders]
+   :label "團主縣市" :synonyms ["團主所在縣市" "團主住哪" "團主的縣市"]
+   :index-values? true
+   :doc "開團團主所在的縣市。團主所屬處不依縣市決定，所以縣市與處不會一一對應。使用者只說「縣市」而沒有線索時，需要詢問是取貨點、會員還是團主的縣市。"}
+
+  ;; ───────── 物流站、取貨點、會員 ─────────
+  :hub/name
+  {:entity :hubs :column :name
+   :label "物流站" :synonyms ["物流站名稱" "配送站" "各物流站" "倉" "出貨站"]
+   :preferred? true :index-values? true
+   :doc "配送的物流站。訂單依取貨點的配送站、配送紀錄依本身的物流站，兩者都可以使用。"
+   :caveats ["主檔變動不保留歷史：取貨點改隸其他物流站時，歷史資料依目前的隸屬計算。"
+             "四處沒有物流站，四處縣市的取貨點由二處的物流站配送。"]}
+
+  :hub/temp-capability
+  {:entity :hubs :column :temp_capability
+   :label "物流站溫控能力" :synonyms ["物流站類型" "溫控能力" "站別溫層"]
+   :index-values? true
+   :values {"常溫" {:label "常溫" :synonyms ["常溫站"]}
+            "冷鏈" {:label "冷鏈" :synonyms ["冷鏈站" "冷鏈物流站" "冷藏冷凍站"]}}
+   :doc "物流站的溫控能力：常溫，或可配送冷藏與冷凍商品的冷鏈。"}
+
+  :pickup-point/code
+  {:entity :pickup-points :column :code
+   :label "取貨點" :synonyms ["各取貨點" "取貨點代號" "取貨地點" "據點"]
+   :index-values? true
+   :doc "會員取貨的地點，值為取貨點代號。"}
+
+  :pickup-point/type
+  {:entity :pickup-points :column :type
+   :label "取貨點類型" :synonyms ["取貨點種類" "取貨點型態" "取貨方式"]
+   :index-values? true
+   :values {"超商合作"   {:label "超商合作" :synonyms ["超商" "便利商店" "超商取貨" "合作超商"]}
+            "團主自宅"   {:label "團主自宅" :synonyms ["自宅" "團主家" "團主家裡"]}
+            "社區管委會" {:label "社區管委會" :synonyms ["管委會" "社區" "大樓管委會"]}}
+   :doc "取貨點的類型：超商合作、團主自宅、社區管委會。"}
+
+  :pickup-point/county
+  {:entity :pickup-points :column :county
+   :label "取貨點縣市" :synonyms ["取貨縣市" "取貨點所在縣市" "取貨點的縣市" "縣市" "縣市別"]
+   :index-values? true
+   :doc "取貨點所在的縣市。縣市是地理位置，與處（組織）不一致。使用者只說「縣市」而沒有線索（例如「台中的訂單數」）時，需要詢問是取貨點、會員還是團主的縣市。"
+   :caveats ["縣市是地理位置，處是業務組織，兩者不一致；四處縣市的取貨點由二處的物流站配送。"]}
+
+  :member/county
+  {:entity :members :column :county
+   :label "會員縣市" :synonyms ["會員所在縣市" "會員住哪" "會員的縣市" "消費者縣市"]
+   :index-values? true
+   :doc "下單會員所在的縣市。使用者只說「縣市」而沒有線索時，需要詢問是取貨點、會員還是團主的縣市。"}
+
+  ;; ───────── 商品（只能搭配明細粒度的指標） ─────────
+  :product/category
+  {:entity :products :column :category
+   :label "商品類別" :synonyms ["品類" "商品分類" "類別" "品項類別" "品類別"]
+   :index-values? true
+   :doc "商品的類別。只能搭配明細粒度的指標（商品件數、商品銷售額、毛利等）；訂單粒度的指標（例如認列營收）不能依商品類別拆分，因為一張訂單有多個商品。"}
+
+  :product/temp
+  {:entity :products :column :temp
+   :label "溫層" :synonyms ["商品溫層" "溫度帶" "冷凍冷藏常溫" "配送溫層"]
+   :index-values? true
+   :values {"常溫" {:label "常溫" :synonyms ["室溫" "乾貨" "常溫品"]}
+            "冷藏" {:label "冷藏" :synonyms ["冷藏品" "冷藏食品" "低溫"]}
+            "冷凍" {:label "冷凍" :synonyms ["冷凍品" "冷凍食品" "急凍" "冷凍商品"]}}
+   :doc "商品的溫層：常溫、冷藏、冷凍；部分商品沒有溫層資料（空值群組）。只能搭配明細粒度的指標。"}
+
+  :product/sourcing
+  {:entity :products :column :sourcing
+   :label "進貨方式" :synonyms ["進貨類型" "採購方式" "買斷寄售" "供貨方式"]
+   :index-values? true
+   :values {"買斷" {:label "買斷" :synonyms ["自購" "買斷品" "買斷商品"]}
+            "寄售" {:label "寄售" :synonyms ["代售" "寄賣" "寄售品" "寄售商品" "抽成商品"]}}
+   :doc "商品的進貨方式：買斷或寄售。寄售商品的毛利是抽成，不是售價減成本。只能搭配明細粒度的指標。"}
+
+  :supplier/name
+  {:entity :suppliers :column :name
+   :label "供應商" :synonyms ["各供應商" "供應商名稱" "廠商" "貨源"]
+   :index-values? true
+   :doc "商品的供應商。只能搭配明細粒度的指標。"}
+
+  :supplier/kind
+  {:entity :suppliers :column :kind
+   :label "供應商類型" :synonyms ["供應商種類" "廠商類型" "貨源類型"]
+   :index-values? true
+   :values {"農會"   {:label "農會" :synonyms ["農會供應商"]}
+            "品牌商" {:label "品牌商" :synonyms ["品牌" "品牌廠商"]}
+            "小農"   {:label "小農" :synonyms ["小農供應商" "農友"]}}
+   :doc "供應商的類型：農會、品牌商、小農。只能搭配明細粒度的指標。"}
+
+  ;; ───────── 檔期與訂單狀態 ─────────
+  :campaign/size-tier
+  {:entity :campaigns :column :size_tier
+   :label "檔期規模" :synonyms ["團規模" "檔期大小" "規模" "團的大小"]
+   :index-values? true
+   :values {"large"  {:label "大團" :synonyms ["大檔期" "訂單數 50 張以上" "50 張以上"]}
+            "medium" {:label "一般團" :synonyms ["中團" "中型團" "普通團" "訂單數 10 到 49 張"]}
+            "small"  {:label "小團" :synonyms ["小檔期" "訂單數不到 10 張"]}}
+   :doc "檔期的規模，依檔期訂單數：大團 50 張以上、一般團 10–49 張、小團不到 10 張；由來源系統在截單後計算，開團中的檔期為空。「大團」是指檔期的訂單數，與消費金額無關；公司沒有「大客戶」的定義，遇到「大客戶」要說明並詢問使用者想用什麼標準。"}
+
+  :campaign/light
+  {:entity :campaigns :column :light
+   :label "檔期燈號" :synonyms ["燈號" "團燈號" "綠燈黃燈紅燈" "檔期狀況燈"]
+   :index-values? true
+   :values {"green"  {:label "綠燈團" :synonyms ["綠燈" "綠燈團檔" "超標成團" "成團且達 120%"]}
+            "yellow" {:label "黃燈團" :synonyms ["黃燈" "黃燈團檔" "剛好成團"]}
+            "red"    {:label "紅燈團" :synonyms ["紅燈" "紅燈團檔" "流團檔期"]}}
+   :doc "檔期的燈號：綠燈團是成團且下單件數達目標的 120% 以上，黃燈團是成團但未達 120%，紅燈團是流團；由來源系統在截單後計算，開團中的檔期為空。"}
+
+  :campaign/status
+  {:entity :campaigns :column :status
+   :label "檔期狀態" :synonyms ["檔期結果" "成團狀態" "團狀態"]
+   :index-values? true
+   :values {"open"   {:label "開團中" :synonyms ["進行中" "未截單" "接單中"]}
+            "formed"  {:label "成團" :synonyms ["已成團" "成功" "成團檔期"]}
+            "failed"  {:label "流團" :synonyms ["未成團" "失敗" "流團檔期" "取消的團"]}}
+   :doc "檔期的狀態：開團中（尚未截單）、成團、流團。流團檔期的訂單全部取消。成團率只計算已截單（成團或流團）的檔期。"}
+
+  :order/status
+  {:entity :orders :column :status
+   :label "訂單狀態" :synonyms ["訂單進度" "狀態" "訂單處理狀態"]
+   :index-values? true
+   :values {"cancelled" {:label "取消" :synonyms ["已取消" "取消訂單" "流團取消"]}
+            "pending"   {:label "未到點" :synonyms ["尚未到點" "未送達" "等待到點"]}
+            "awaiting"  {:label "待取貨" :synonyms ["已到點待取" "等待取貨" "到點待取"]}
+            "picked_up" {:label "已取貨" :synonyms ["取貨" "已領取" "已取" "完成取貨"]}
+            "abandoned" {:label "棄單" :synonyms ["逾期未取" "放棄取貨" "沒取貨" "被棄單"]}}
+   :doc "訂單的狀態：取消（含流團檔期的訂單）、未到點、已到點待取、已取貨、棄單（到點後 7 天沒取貨）。大部分指標已經依狀態篩選，通常不需要再依狀態拆分。"}}}

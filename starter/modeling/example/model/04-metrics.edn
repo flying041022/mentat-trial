@@ -1,0 +1,7 @@
+{:metrics
+ {:revenue {:type :simple :entity :sales :expr [:sum :sales/amount]
+            :format {:type :currency :decimals 0 :unit "TWD"}
+            :label "營收" :synonyms ["銷售額" "業績"] :doc "銷售金額的合計，依銷售日計算。"}
+  :sale-count {:type :simple :entity :sales :expr [:count :sales/id]
+               :format {:type :number :decimals 0}
+               :label "銷售筆數" :synonyms ["筆數"] :doc "銷售的筆數。"}}}

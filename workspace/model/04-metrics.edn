@@ -1,0 +1,536 @@
+;; 指標（docs/scenarios/groupbuy.md 7.1）。定義是情境的一部分，特別注意與一般理解不同的地方：
+;; 營收＝認列營收（依取貨日）、客單價＝每位會員、成團率不含開團中的檔期、各處＝團主所屬處。
+{:metrics
+ {;; ───────── 訂單粒度 ─────────
+  :recognized-revenue
+  {:type :simple :entity :orders
+   :expr [:sum [:- :orders/amount [:coalesce :orders/refund 0]]]
+   :filter [:= :orders/status "picked_up"]
+   :time-dimension :pickup-date :additive? true
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "認列營收"
+   :doc "已取貨訂單的未稅金額，扣除退款，依取貨日計算。本公司說的「營收」「業績」就是這個指標：會員取貨後才認列，所以不是下單金額，也不是依下單日。尚未取貨的訂單（含棄單）沒有認列營收。公司只記錄退款金額，沒有退貨件數，所以沒有「退貨率」。"
+   :synonyms ["營收" "業績" "營業額" "收入" "銷售額" "實收" "revenue"]
+   :caveats ["2025 年以前的退款資料不完整，2024 年的退款欄全為空，扣除退款後的認列營收在這些期間會偏高。"
+             "尚未取貨的訂單沒有認列營收；最近一週的認列營收會偏低。"]
+   :confusable-with [{:id :order-amount :difference "認列營收依取貨日、已取貨訂單、扣退款；下單金額（GMV）依下單日、未取消訂單、不扣退款"}
+                     {:id :product-sales :difference "認列營收是訂單金額扣退款，與商品銷售額（明細數量乘單價）不完全相等；要依商品拆解用商品銷售額"}]
+   :examples ["上個月的營收多少？" "今年各月的業績" "上一季的認列營收，跟去年同期比" "各處的營收排名"
+    {:q "上個月各處的營收"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-month}}}
+    {:q "依取貨處看上個月的業績"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:pickup-zone/name]
+          :time {:range :last-month}}}
+    {:q "今年各月的認列營收"
+     :ir {:metrics [:recognized-revenue]
+          :dimensions [:time/month]
+          :time {:range :this-year}}}
+    {:q "上一季的認列營收，和去年同期相比"
+     :ir {:metrics [:recognized-revenue]
+          :time {:range :last-quarter :compare :same-period-last-year}}}]}
+
+  :order-amount
+  {:type :simple :entity :orders
+   :expr [:sum :orders/amount]
+   :filter [:!= :orders/status "cancelled"]
+   :time-dimension :order-date :additive? true
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "下單金額"
+   :doc "未取消訂單的未稅金額，依下單日計算（流團檔期的訂單都是取消，不計入）。這是一般人所說的 GMV，但它不是營收：訂單還沒取貨之前不算營收。使用者說 GMV、下單額、成交額時用這個；說營收、業績時用認列營收。"
+   :synonyms ["GMV" "gmv" "下單額" "訂單金額" "成交額" "訂單總額" "預估營收"]
+   :confusable-with [{:id :recognized-revenue :difference "下單金額（GMV）依下單日、含尚未取貨的訂單；認列營收要等會員取貨才算"}]
+   :examples ["這個月的 GMV" "九月的下單金額比八月多嗎" "各檔期規模的下單額"
+    {:q "這個月到目前為止的下單金額，和上個月同期相比"
+     :ir {:metrics [:order-amount]
+          :time {:range :this-month :compare :previous-period}}}
+    {:q "今年各月的 GMV 與營收"
+     :ir {:metrics [:order-amount :recognized-revenue]
+          :dimensions [:time/month]
+          :time {:range :this-year}}}]}
+
+  :picked-up-orders
+  {:type :simple :entity :orders
+   :expr [:count :orders/id]
+   :filter [:= :orders/status "picked_up"]
+   :time-dimension :pickup-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "已取貨訂單數"
+   :doc "狀態為已取貨的訂單數，依取貨日計算。是單均、客單價這類衍生指標的分母之一。"
+   :synonyms ["取貨訂單數" "取貨張數" "成交訂單數" "已取貨張數" "訂單數"]
+   :confusable-with [{:id :closed-orders :difference "已取貨訂單數依取貨日、只計已取貨；到點結案訂單數依到點日、含已取貨與棄單"}]
+   :examples ["上個月有多少張訂單取貨？" "各處的已取貨訂單數"
+    {:q "各取貨點類型上個月的已取貨訂單數"
+     :ir {:metrics [:picked-up-orders]
+          :dimensions [:pickup-point/type]
+          :time {:range :last-month}}}
+    {:q "上週每天取貨的訂單數"
+     :ir {:metrics [:picked-up-orders]
+          :dimensions [:pickup-date/day]
+          :time {:range :last-week}}}]}
+
+  :closed-orders
+  {:type :simple :entity :orders
+   :expr [:count :orders/id]
+   :filter [:in :orders/status ["picked_up" "abandoned"]]
+   :time-dimension :arrival-date :additive? true :matures-after-days 7
+   :format {:type :number :decimals 0}
+   :label "到點結案訂單數"
+   :doc "到點之後已結案的訂單數，也就是已取貨加上棄單，依到點日計算。仍在等待取貨的訂單（已到點但還沒滿 7 天）不計入。是棄單率的分母。"
+   :synonyms ["結案訂單數" "到點結案數" "已結案訂單" "到點結案"]
+   :confusable-with [{:id :picked-up-orders :difference "到點結案訂單數依到點日、含棄單；已取貨訂單數依取貨日、只計已取貨"}
+                     {:id :abandon-rate :difference "到點結案訂單數是棄單率的分母，含已取貨與棄單，不含仍在等待取貨的訂單"}]
+   :examples ["八月到點結案的訂單有幾張？"
+    {:q "上個月各處到點結案的訂單數"
+     :ir {:metrics [:closed-orders]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-month}}}
+    {:q "今年各月到點結案的訂單數"
+     :ir {:metrics [:closed-orders]
+          :dimensions [:arrival-date/month]
+          :time {:range :this-year}}}]}
+
+  :abandoned-orders
+  {:type :simple :entity :orders
+   :expr [:count :orders/id]
+   :filter [:= :orders/status "abandoned"]
+   :time-dimension :arrival-date :additive? true :matures-after-days 7
+   :format {:type :number :decimals 0}
+   :label "棄單數"
+   :doc "狀態為棄單的訂單數，依到點日計算。棄單是指商品到點後 7 天內沒有取貨；取消的訂單不是棄單。"
+   :synonyms ["棄單訂單數" "棄單張數" "未取貨訂單數" "棄單件數"]
+   :examples ["上個月二處有幾張棄單？" "各物流站的棄單數"
+    {:q "上個月各物流站的棄單數"
+     :ir {:metrics [:abandoned-orders]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}
+    {:q "這個月到目前為止的棄單數，和上個月同期相比"
+     :ir {:metrics [:abandoned-orders]
+          :time {:range :this-month :compare :previous-period}}}]}
+
+  :abandon-rate
+  {:type :derived :expr [:/ :abandoned-orders :closed-orders] :additive? false
+   :format {:type :percent :decimals 1}
+   :label "棄單率"
+   :doc "棄單數 ÷ 到點結案訂單數，依到點日計算。分母是已結案（已取貨或棄單）的訂單，不含仍在等待取貨的訂單，也不含取消的訂單。"
+   :synonyms ["棄單比例" "棄單佔比" "未取貨率" "放棄率"]
+   :confusable-with [{:id :closed-orders :difference "棄單率的分母是到點結案訂單數（已取貨加棄單），不含仍在等待取貨與取消的訂單"}]
+   :examples ["三處的棄單率" "上個月各處的棄單率，跟上個月比" "各取貨點類型的棄單率"
+    {:q "上個月各處的棄單率，和前一個月相比"
+     :ir {:metrics [:abandon-rate]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-month :compare :previous-period}}}
+    {:q "最近三個月各取貨點類型的棄單率"
+     :ir {:metrics [:abandon-rate]
+          :dimensions [:pickup-point/type]
+          :time {:range :last-90-days}}}
+    {:q "上個月各物流站的準點率與棄單率"
+     :ir {:metrics [:ontime-rate :abandon-rate]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  :pickup-members
+  {:type :simple :entity :orders
+   :expr [:count-distinct :orders/member_id]
+   :filter [:= :orders/status "picked_up"]
+   :time-dimension :pickup-date :additive? false
+   :format {:type :number :decimals 0}
+   :label "取貨會員數"
+   :doc "期間內有取貨的不重複會員數，依取貨日計算。同一位會員取貨多次只算一位，所以不可加總（各群組的會員數相加會大於總數）。是客單價的分母。"
+   :synonyms ["取貨人數" "取貨客戶數" "購買會員數" "活躍會員數" "買家數" "有取貨的會員"]
+   :confusable-with [{:id :new-members :difference "取貨會員數是期間內有取貨的不重複會員，依取貨日；新會員數是期間內加入的會員，依加入日"}]
+   :examples ["上一季有多少會員取貨？" "各處的取貨會員數"
+    {:q "上一季各處有多少會員取貨"
+     :ir {:metrics [:pickup-members]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-quarter}}}
+    {:q "今年各月取貨的會員數"
+     :ir {:metrics [:pickup-members]
+          :dimensions [:pickup-date/month]
+          :time {:range :this-year}}}]}
+
+  :active-pickup-points
+  {:type :simple :entity :orders
+   :expr [:count-distinct :orders/pickup_point_id]
+   :filter [:= :orders/status "picked_up"]
+   :time-dimension :pickup-date :additive? false
+   :format {:type :number :decimals 0}
+   :label "活躍取貨點數"
+   :doc "期間內有取貨的不重複取貨點數，依取貨日計算，不可加總。是點均的分母。"
+   :synonyms ["有取貨的取貨點數" "有出貨的取貨點" "運作中的取貨點" "活躍點數"]
+   :examples ["上個月有幾個取貨點有人取貨？"
+    {:q "上個月各物流站有幾個取貨點有人取貨"
+     :ir {:metrics [:active-pickup-points]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  :avg-revenue-per-member
+  {:type :derived :expr [:/ :recognized-revenue :pickup-members] :additive? false
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "客單價"
+   :doc "本公司的客單價是認列營收 ÷ 取貨會員數，也就是每一位取貨會員貢獻的營收，不是每張訂單的平均金額。一般人說的客單價（每張訂單多少錢）在本公司叫單均，請改用單均。會員下單次數變多、每單金額變小時，客單價可能上升而單均下降。"
+   :synonyms ["客單價" "每位會員營收" "會員客單價" "人均營收" "人均消費" "每人消費" "ARPU" "arpu"]
+   :caveats ["本公司的客單價是每位會員，不是每張訂單；使用者問「平均每張訂單多少錢」時應改用單均，並在回答中說明。"]
+   :confusable-with [{:id :avg-revenue-per-order :difference "客單價是每位取貨會員的營收，單均是每張已取貨訂單的金額；一般人說的「平均每張訂單」是單均"}]
+   :examples ["上一季的客單價，跟去年同期比" "每位會員平均貢獻多少營收？"
+    {:q "上一季各處的客單價（每位會員）"
+     :ir {:metrics [:avg-revenue-per-member]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-quarter}}}
+    {:q "客單價和單均，上一季和去年同期相比"
+     :ir {:metrics [:avg-revenue-per-member :avg-revenue-per-order]
+          :time {:range :last-quarter :compare :same-period-last-year}}}]}
+
+  :avg-revenue-per-order
+  {:type :derived :expr [:/ :recognized-revenue :picked-up-orders] :additive? false
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "單均"
+   :doc "認列營收 ÷ 已取貨訂單數，也就是每張已取貨訂單的平均金額。使用者說平均訂單金額、每單多少錢、一般所說的客單價時，指的是這個指標；本公司的「客單價」則是每位會員（見客單價）。"
+   :synonyms ["單均" "平均訂單金額" "每單金額" "每單多少錢" "每張訂單平均" "平均每張訂單" "訂單均價" "AOV" "aov" "平均客單"]
+   :caveats ["使用者說「客單價」時，本公司的定義是每位會員而不是每張訂單；問每張訂單的平均金額才是單均。"]
+   :confusable-with [{:id :avg-revenue-per-member :difference "單均是每張已取貨訂單的金額，客單價是每位取貨會員的營收；問「客單價」時本公司指的是每位會員"}]
+   :examples ["平均每張訂單多少錢？上一季和去年同期比" "各處的單均" "每單金額最近有變小嗎？"
+    {:q "上一季每張訂單平均多少錢，和去年同期相比"
+     :ir {:metrics [:avg-revenue-per-order]
+          :time {:range :last-quarter :compare :same-period-last-year}}}
+    {:q "上個月各取貨點類型的單均"
+     :ir {:metrics [:avg-revenue-per-order]
+          :dimensions [:pickup-point/type]
+          :time {:range :last-month}}}]}
+
+  :revenue-per-point
+  {:type :derived :expr [:/ :recognized-revenue :active-pickup-points] :additive? false
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "點均"
+   :doc "認列營收 ÷ 活躍取貨點數，也就是每個有取貨的取貨點平均貢獻的營收。"
+   :synonyms ["點均" "每點營收" "取貨點平均營收" "平均每個取貨點" "單點產出"]
+   :examples ["上個月各處的點均" "點均最高的物流站是哪個？"
+    {:q "上個月各物流站的點均"
+     :ir {:metrics [:revenue-per-point]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  ;; ───────── 明細粒度 ─────────
+  :units
+  {:type :simple :entity :order-lines
+   :expr [:sum :order-lines/qty]
+   :filter [:= :orders/status "picked_up"]
+   :time-dimension :pickup-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "商品件數"
+   :doc "已取貨訂單的商品數量合計，依取貨日計算。可以搭配商品、供應商、檔期、處、取貨點等維度。"
+   :synonyms ["件數" "銷量" "銷售件數" "賣出件數" "取貨件數" "商品數量" "出貨量"]
+   :examples ["上一季各處賣了幾件？" "今年各月的商品件數"
+    {:q "上一季各處賣出的商品件數"
+     :ir {:metrics [:units]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-quarter}}}
+    {:q "今年各月、各溫層的商品件數"
+     :ir {:metrics [:units]
+          :dimensions [:pickup-date/month :product/temp]
+          :time {:range :this-year}}}]}
+
+  :product-sales
+  {:type :simple :entity :order-lines
+   :expr [:sum [:* :order-lines/qty :order-lines/unit_price]]
+   :filter [:= :orders/status "picked_up"]
+   :time-dimension :pickup-date :additive? true
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "商品銷售額"
+   :doc "已取貨訂單明細的數量 × 單價，依取貨日計算，未扣退款，也不含沒有明細的訂單（例如運費補收單），所以和認列營收不會完全相等。要依商品類別、溫層、進貨方式、供應商拆解金額時使用這個指標。"
+   :synonyms ["商品銷售" "品項銷售額" "商品營收" "品類銷售額" "銷貨額" "商品金額"]
+   :confusable-with [{:id :recognized-revenue :difference "商品銷售額是明細的數量乘單價，未扣退款、不含沒有明細的訂單；認列營收是訂單金額扣退款"}]
+   :examples ["今年各月、各溫層的商品銷售額" "各供應商類型的商品銷售額" "冷凍品賣了多少？"
+    {:q "上個月各商品類別的商品銷售額"
+     :ir {:metrics [:product-sales]
+          :dimensions [:product/category]
+          :time {:range :last-month}}}
+    {:q "今年各月、各供應商類型的商品銷售額"
+     :ir {:metrics [:product-sales]
+          :dimensions [:pickup-date/month :supplier/kind]
+          :time {:range :this-year}}}]}
+
+  :gross-margin
+  {:type :simple :entity :order-lines
+   :expr [:sum :order-lines/margin]
+   :filter [:= :orders/status "picked_up"]
+   :time-dimension :pickup-date :additive? true
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "毛利"
+   :doc "已取貨訂單明細的毛利合計，依取貨日計算。毛利由來源系統計算：買斷商品是售價減成本；寄售商品是抽成，不是售價減成本。"
+   :synonyms ["毛利額" "利潤" "毛利金額" "獲利" "賺多少"]
+   :caveats ["寄售商品的毛利是抽成，所以寄售的毛利率比買斷低；進貨方式的組成改變會影響整體毛利率。"]
+   :examples ["上一季的毛利" "各進貨方式的毛利"
+    {:q "上個月各進貨方式的毛利"
+     :ir {:metrics [:gross-margin]
+          :dimensions [:product/sourcing]
+          :time {:range :last-month}}}
+    {:q "上一季各處的毛利，和去年同期相比"
+     :ir {:metrics [:gross-margin]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-quarter :compare :same-period-last-year}}}]}
+
+  :gross-margin-rate
+  {:type :derived :expr [:/ :gross-margin :product-sales] :additive? false
+   :format {:type :percent :decimals 1}
+   :label "毛利率"
+   :doc "毛利 ÷ 商品銷售額，兩者都是已取貨訂單明細、依取貨日。寄售商品的毛利是抽成，所以寄售的毛利率明顯低於買斷；整體毛利率受兩者組成影響。"
+   :synonyms ["毛利比" "毛利比率" "利潤率" "毛率" "賺幾成"]
+   :caveats ["寄售商品的毛利是抽成，所以寄售的毛利率比買斷低。"]
+   :examples ["毛利率最近有下滑嗎？" "買斷和寄售的毛利率各是多少？" "各溫層的毛利率"
+    {:q "上一季各進貨方式的毛利率"
+     :ir {:metrics [:gross-margin-rate]
+          :dimensions [:product/sourcing]
+          :time {:range :last-quarter}}}
+    {:q "今年各月的毛利率"
+     :ir {:metrics [:gross-margin-rate]
+          :dimensions [:pickup-date/month]
+          :time {:range :this-year}}}]}
+
+  :cold-chain-sales
+  {:type :simple :entity :order-lines
+   :expr [:sum [:* :order-lines/qty :order-lines/unit_price]]
+   :filter [:and [:= :orders/status "picked_up"] [:in :products/temp ["冷藏" "冷凍"]]]
+   :time-dimension :pickup-date :additive? true
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "冷鏈銷售額"
+   :doc "溫層為冷藏或冷凍的商品銷售額（已取貨訂單明細，依取貨日）。沒有溫層資料的商品不計入。"
+   :synonyms ["冷鏈銷售" "冷藏冷凍銷售額" "冷鏈商品銷售額" "低溫商品銷售額"]
+   :examples ["上個月冷鏈商品賣了多少？"
+    {:q "上個月各處的冷鏈銷售額"
+     :ir {:metrics [:cold-chain-sales]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-month}}}
+    {:q "今年各月的冷鏈銷售額"
+     :ir {:metrics [:cold-chain-sales]
+          :dimensions [:pickup-date/month]
+          :time {:range :this-year}}}]}
+
+  :cold-chain-share
+  {:type :derived :expr [:/ :cold-chain-sales :product-sales] :additive? false
+   :format {:type :percent :decimals 1}
+   :label "冷鏈占比"
+   :doc "冷鏈銷售額 ÷ 商品銷售額，也就是冷藏與冷凍商品占商品銷售額的比例。沒有溫層資料的商品只出現在分母。"
+   :synonyms ["冷鏈比例" "冷鏈佔比" "低溫商品占比" "冷藏冷凍占比"]
+   :examples ["各處的冷鏈占比" "今年冷鏈占比有變化嗎？"
+    {:q "上個月各處的冷鏈占比"
+     :ir {:metrics [:cold-chain-share]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-month}}}
+    {:q "上一季各取貨點類型的冷鏈占比，和去年同期相比"
+     :ir {:metrics [:cold-chain-share]
+          :dimensions [:pickup-point/type]
+          :time {:range :last-quarter :compare :same-period-last-year}}}]}
+
+  ;; ───────── 檔期粒度 ─────────
+  :opened-campaigns
+  {:type :simple :entity :campaigns
+   :expr [:count :campaigns/id]
+   :time-dimension :campaign-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "開團數"
+   :doc "所有檔期的數量（含開團中、成團、流團），依開團日計算。"
+   :synonyms ["開團檔數" "檔期數" "開了幾團" "團數" "新開檔期" "開團次數"]
+   :confusable-with [{:id :formation-rate :difference "開團數含開團中的檔期，不是成團率的分母；成團率的分母是截單檔期數"}
+                     {:id :closed-campaigns :difference "開團數含開團中的檔期；截單檔期數只含已截單（成團或流團）的檔期"}
+                     {:id :formed-campaigns :difference "開團數含所有檔期（開團中、成團、流團）；成團數只計成團的"}]
+   :examples ["這個月到目前為止的開團數，跟上個月同期比" "今年各月的開團數" "各處開了多少團？"
+    {:q "這個月到目前為止的開團數，和上個月同期相比"
+     :ir {:metrics [:opened-campaigns]
+          :time {:range :this-month :compare :previous-period}}}
+    {:q "今年各月的開團數"
+     :ir {:metrics [:opened-campaigns]
+          :dimensions [:campaign-date/month]
+          :time {:range :this-year}}}
+    {:q "上個月各團主星級的開團數"
+     :ir {:metrics [:opened-campaigns]
+          :dimensions [:leader/star]
+          :time {:range :last-month}}}]}
+
+  :closed-campaigns
+  {:type :simple :entity :campaigns
+   :expr [:count :campaigns/id]
+   :filter [:in :campaigns/status ["formed" "failed"]]
+   :time-dimension :campaign-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "截單檔期數"
+   :doc "已截單（成團或流團）的檔期數，依開團日計算，不含開團中的檔期。是成團率的分母。"
+   :synonyms ["已截單檔期數" "截單團數" "已截單團數" "結束的檔期"]
+   :confusable-with [{:id :opened-campaigns :difference "截單檔期數只含成團與流團，不含開團中；開團數含所有檔期"}]
+   :examples ["上一季有多少團已經截單？"
+    {:q "上一季各處截單的檔期數"
+     :ir {:metrics [:closed-campaigns]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-quarter}}}]}
+
+  :formed-campaigns
+  {:type :simple :entity :campaigns
+   :expr [:count :campaigns/id]
+   :filter [:= :campaigns/status "formed"]
+   :time-dimension :campaign-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "成團數"
+   :doc "截單時達到最低量而成團的檔期數，依開團日計算。"
+   :synonyms ["成團檔數" "成團團數" "成團的檔期" "成團件數"]
+   :confusable-with [{:id :opened-campaigns :difference "成團數只計達到最低量而成團的檔期；開團數含所有檔期"}]
+   :examples ["上個月成了幾團？" "各團主的成團數"
+    {:q "上個月成團數最多的十位團主"
+     :ir {:metrics [:formed-campaigns]
+          :dimensions [:leader/code]
+          :time {:range :last-month}
+          :top {:n 10 :by :formed-campaigns}}}
+    {:q "上一季各檔期規模的成團數"
+     :ir {:metrics [:formed-campaigns]
+          :dimensions [:campaign/size-tier]
+          :time {:range :last-quarter}}}]}
+
+  :formation-rate
+  {:type :derived :expr [:/ :formed-campaigns :closed-campaigns] :additive? false
+   :format {:type :percent :decimals 1}
+   :label "成團率"
+   :doc "成團數 ÷ 截單檔期數。分母只計算已截單的檔期，不含開團中的檔期；一般人把分母當成全部開團數，本公司不是。"
+   :synonyms ["成團比例" "成團機率" "成團比" "開團成功率" "成功率"]
+   :caveats ["成團率的分母是已截單的檔期，不是開團數；開團中的檔期尚未決定成團或流團，不列入。"]
+   :confusable-with [{:id :opened-campaigns :difference "成團率的分母是截單檔期數，不是開團數；開團中的檔期不列入"}]
+   :examples ["上一季的成團率" "各團主星級的成團率" "各處成團率排名"
+    {:q "上一季各團主星級的成團率"
+     :ir {:metrics [:formation-rate]
+          :dimensions [:leader/star]
+          :time {:range :last-quarter}}}
+    {:q "上一季各處的成團率排名"
+     :ir {:metrics [:formation-rate]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-quarter}
+          :order-by [[:formation-rate :desc]]}}]}
+
+  :revenue-per-formed-campaign
+  {:type :derived :expr [:/ :recognized-revenue :formed-campaigns] :additive? false
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "團效"
+   :doc "認列營收 ÷ 成團數，也就是每個成團檔期平均貢獻的營收。分子是訂單粒度（依取貨日）、分母是檔期粒度（依開團日），兩者各依自己的時間維度計算後合併，所以同一個月的團效不是「該月開的團」的實際產出。"
+   :synonyms ["團效" "每團營收" "單團營收" "每團產出" "平均每團營收" "團均"]
+   :examples ["上個月一處的團效" "各處的團效排名" "上一季各處的認列營收、商品件數和團效，跟去年同期比"
+    {:q "上個月各處的團效"
+     :ir {:metrics [:revenue-per-formed-campaign]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-month}}}
+    {:q "上一季各處的認列營收、商品件數和團效，和去年同期相比"
+     :ir {:metrics [:recognized-revenue :units :revenue-per-formed-campaign]
+          :dimensions [:leader-zone/name]
+          :time {:range :last-quarter :compare :same-period-last-year}}}]}
+
+  ;; ───────── 配送粒度 ─────────
+  :delivery-trips
+  {:type :simple :entity :deliveries
+   :expr [:count :deliveries/id]
+   :time-dimension :delivery-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "配送趟次"
+   :doc "配送的趟數，一個物流站一天一趟，依配送日計算。當天沒有配送的物流站沒有資料列，所以不計入。"
+   :synonyms ["配送趟數" "趟次" "出車趟次" "配送次數" "配送天數"]
+   :confusable-with [{:id :ontime-trips :difference "配送趟次是全部趟數，準點趟次只計準點送達的趟數"}]
+   :examples ["八月各物流站配送了幾趟？"
+    {:q "上個月各物流站的配送趟次"
+     :ir {:metrics [:delivery-trips]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  :ontime-trips
+  {:type :simple :entity :deliveries
+   :expr [:count :deliveries/id]
+   :filter [:= :deliveries/on_time true]
+   :time-dimension :delivery-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "準點趟次"
+   :doc "準點送達的趟數，依配送日計算。是準點率的分子。"
+   :synonyms ["準時趟次" "準點趟數" "準時趟數" "準點次數"]
+   :confusable-with [{:id :delivery-trips :difference "準點趟次只計準點的趟數；配送趟次是全部趟數，是準點率的分母"}]
+   :examples ["上個月各物流站準點的趟數"
+    {:q "上個月各物流站準點的趟數"
+     :ir {:metrics [:ontime-trips]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  :ontime-rate
+  {:type :derived :expr [:/ :ontime-trips :delivery-trips] :additive? false
+   :format {:type :percent :decimals 1}
+   :label "準點率"
+   :doc "準點趟次 ÷ 配送趟次，依配送日計算。沒有配送的日子（沒有資料列）不列入分母。"
+   :synonyms ["準時率" "準點比例" "準時送達率" "準點比" "送達準點率"]
+   :examples ["八月各物流站的準點率和棄單率" "三處 8 月的準點率" "各物流站今年各月的準點率"
+    {:q "今年各月、各物流站的準點率"
+     :ir {:metrics [:ontime-rate]
+          :dimensions [:delivery-date/month :hub/name]
+          :time {:range :this-year}}}
+    {:q "上個月各物流站所屬處的準點率"
+     :ir {:metrics [:ontime-rate]
+          :dimensions [:hub-zone/name]
+          :time {:range :last-month}}}]}
+
+  :delivery-cost
+  {:type :simple :entity :deliveries
+   :expr [:sum :deliveries/cost]
+   :time-dimension :delivery-date :additive? true
+   :format {:type :currency :unit "TWD" :decimals 0}
+   :label "配送成本"
+   :doc "配送費用合計，依配送日計算。"
+   :synonyms ["配送費用" "運費成本" "物流成本" "運送成本" "物流費"]
+   :examples ["上個月各物流站的配送成本"
+    {:q "上個月各物流站的配送成本"
+     :ir {:metrics [:delivery-cost]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  :delivery-boxes
+  {:type :simple :entity :deliveries
+   :expr [:sum :deliveries/boxes]
+   :time-dimension :delivery-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "配送箱數"
+   :doc "配送的箱數合計，依配送日計算。"
+   :synonyms ["配送量" "運送箱數" "出貨箱數" "箱數"]
+   :examples ["各物流站上個月配送了幾箱？"
+    {:q "上個月各物流站配送的箱數"
+     :ir {:metrics [:delivery-boxes]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  :cost-per-box
+  {:type :derived :expr [:/ :delivery-cost :delivery-boxes] :additive? false
+   :format {:type :currency :unit "TWD" :decimals 1}
+   :label "每箱配送成本"
+   :doc "配送成本 ÷ 配送箱數。"
+   :synonyms ["每箱成本" "單箱運費" "每箱運費" "每箱物流成本" "平均每箱配送費"]
+   :examples ["各物流站的每箱配送成本"
+    {:q "上個月各物流站所屬處的每箱配送成本"
+     :ir {:metrics [:cost-per-box]
+          :dimensions [:hub-zone/name]
+          :time {:range :last-month}}}
+    {:q "上個月各物流站的配送成本、箱數與每箱成本"
+     :ir {:metrics [:delivery-cost :delivery-boxes :cost-per-box]
+          :dimensions [:hub/name]
+          :time {:range :last-month}}}]}
+
+  ;; ───────── 會員粒度 ─────────
+  :new-members
+  {:type :simple :entity :members
+   :expr [:count :members/id]
+   :time-dimension :join-date :additive? true
+   :format {:type :number :decimals 0}
+   :label "新會員數"
+   :doc "期間內加入的會員數，依加入日計算。這裡沒有回購率或留存的指標。"
+   :synonyms ["新增會員" "新會員" "新註冊會員" "新客數" "會員成長" "註冊數"]
+   :confusable-with [{:id :pickup-members :difference "新會員數依加入日、是新加入的會員；取貨會員數依取貨日、是有取貨的會員"}]
+   :examples ["今年各月的新會員數" "上個月新增了多少會員？"
+    {:q "今年各月的新會員數"
+     :ir {:metrics [:new-members]
+          :dimensions [:join-date/month]
+          :time {:range :this-year}}}
+    {:q "上個月各綁定團主新加入的會員數"
+     :ir {:metrics [:new-members]
+          :dimensions [:bound-leader/code]
+          :time {:range :last-month}
+          :order-by [[:new-members :desc]]
+          :limit 10}}]}}}

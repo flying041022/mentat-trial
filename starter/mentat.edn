@@ -1,0 +1,15 @@
+;; Mentat 工作區設定。資料與模型都放在這個目錄之下。
+{:model     "model/"
+
+ ;; 資料（二選一）：
+ ;; A. CSV：每個 data/<表名>.csv 啟動時載入成同名的表；要指定欄位型別時在 data/ 放 schema.edn，
+ ;;    例如 {"sales" {"amount" "DECIMAL(12,2)"}}（金額不指定會被推論成 DOUBLE）
+ :warehouse {:dbtype "duckdb" :dbname ":memory:" :load-csv "data/"}
+ ;; B. DuckDB 檔：放在 data/ 之下，以唯讀開啟
+ ;; :warehouse {:dbtype "duckdb" :dbname "data/warehouse.duckdb"}
+
+ :limits    {:max-limit 1000 :timeout-ms 30000}
+
+ ;; 選填：固定「今天」（資料只到某一天時，讓「上個月」「今年」以那天為準）
+ ;; :clock {:fixed-now "2026-11-23T10:00:00"}
+ }
